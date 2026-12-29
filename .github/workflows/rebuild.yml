@@ -1,0 +1,31 @@
+name: Rebuild APK dengan indikator baru
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ganti HTML di dalam APK dan tandatangani
+        run: |
+          set -e
+          W="$(mktemp -d)"
+          unzip -q app-debug.apk -d "$W/app"
+          cp index.swing.html "$W/app/assets/index.orig.html"
+          rm -rf "$W/app/META-INF"
+          (cd "$W/app" && zip -q -X -0 "$W/tmp.apk" resources.arsc && zip -q -X -r "$W/tmp.apk" . -x resources.arsc)
+          keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" \
+            -keyalg RSA -keysize 2048 -validity 10000
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)"
+          "$APKSIGNER" sign --ks debug.keystore --ks-pass pass:android \
+            --ks-key-alias androiddebugkey --key-pass pass:android \
+            --out app-swing-signed.apk "$W/tmp.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-swing-signed
+          path: app-swing-signed.apk
