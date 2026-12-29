@@ -245,6 +245,37 @@ async function refreshMTF(){
   if(D&&D.pair==pair)info();
 }
 setInterval(()=>{if(!document.hidden||notifOn)refreshMTF()},60000);
+// ===== sinyal Swing TSL: semua pair x semua TF (M15, H1, H4) =====
+const PAIRS=['XAU/USD','EUR/USD','GBP/USD','USD/JPY','AUD/USD','BTC/USD'];
+async function scanSwing(){
+  if(!notifOn||!vis.swing||swingBusy)return;
+  const src=$('src').value,key=store.get('td');
+  if(src!='dv'&&(src!='td'||!key))return;
+  swingBusy=true;
+  try{
+    for(const pair of PAIRS){
+      let data;
+      try{
+        if(src=='dv')data=await histDeriv(pair);
+        else{const r=await Promise.all(MT.map(m=>series(pair,m[0],300,key)));data={};MT.forEach((m,k)=>data[m[0]]=r[k])}
+      }catch(e){continue}
+      for(const m of MT){
+        const bars=data[m[0]];
+        if(!bars||bars.length<20)continue;
+        const sw=swingTsl(bars),n=bars.length-2;
+        const arah=sw.buy.includes(n)?'BUY':sw.sell.includes(n)?'SELL':null;
+        if(!arah||!fresh(m[0],bars[n].t))continue;
+        const k=[pair,m[0],'swing',bars[n].t].join('|');
+        if(seen.has(k))continue;
+        seen.add(k);
+        notifSinyal('Swing '+pair+' '+m[1],'Swing TSL '+arah+' (close tembus TSL) · '+fmtPx(pair,bars[n].c));
+      }
+    }
+    persistSeen();
+  }finally{swingBusy=false}
+}
+let swingBusy=false;
+setInterval(()=>{if($('src').value=='dv'||new Date().getMinutes()%5==0)scanSwing()},60000);
 function bbmaState(){
   if(!D||!D.bb)return null;
   const n=D.b.length-2,re=D.bb.re.filter(q=>q.i>=n-4).pop();
