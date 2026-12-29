@@ -14,7 +14,7 @@ jobs:
           set -e
           W="$(mktemp -d)"
           unzip -q app-debug.apk -d "$W/app"
-          cp index.swing.html "$W/app/assets/index.orig.html"
+          cp index.html "$W/app/assets/index.html"
           rm -rf "$W/app/META-INF"
           (cd "$W/app" && zip -q -X -0 "$W/tmp.apk" resources.arsc && zip -q -X -r "$W/tmp.apk" . -x resources.arsc)
           keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \

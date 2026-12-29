@@ -5,7 +5,7 @@ Repo ini berisi cara membuat ulang APK aplikasi sinyal trading dengan indikator 
 ## Isi repo
 
 - `app-debug.apk`: APK asli aplikasi.
-- `index.swing.html`: halaman baru yang menggantikan `assets/index.orig.html` di dalam APK.
+- `index.html`: halaman baru yang menggantikan `assets/index.html` di dalam APK.
 - `.github/workflows/rebuild.yml`: workflow GitHub Actions yang membuat APK baru dan menandatanganinya.
 
 ## Cara membuat APK baru
@@ -19,7 +19,7 @@ Kalau install gagal karena signature berbeda, uninstall aplikasi lama dulu. Peng
 
 ## Mengganti HTML
 
-Untuk mengganti halaman, upload ulang `index.swing.html` ke repo, lalu jalankan workflow lagi. Nama file di dalam APK tetap `assets/index.orig.html`.
+Untuk mengganti halaman, upload ulang `index.html` ke repo, lalu jalankan workflow lagi. Nama file di dalam APK tetap `assets/index.html`.
 
 ## Catatan
 
