@@ -65,7 +65,7 @@ Alat bantu baca chart, bukan saran finansial. Selalu pakai stop loss.</div>
 const $=id=>document.getElementById(id);
 let D=null,count=70,shift=0,busy=false;
 const store={get:k=>{try{return localStorage.getItem(k)||''}catch(e){return''}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
-const LABEL={zone:'Zona swing',lvl:'PDH/PDL/Pivot',ema:'EMA 9/21/200',bbma:'BBMA',st:'Supertrend',swing:'Swing TSL',sr:'S/R',pola:'Pola',sig:'Sinyal EMA'};
+const LABEL={zone:'Zona swing',lvl:'PDH/PDL/Pivot',ema:'EMA 9/21/200',bbma:'BBMA',st:'Supertrend',swing:'Swing TSL',sr:'S/R',pola:'Pola',sig:'Sinyal EMA',fibo:'Fibo retracement'};
 let vis=Object.fromEntries(Object.keys(LABEL).map(k=>[k,true]));
 try{vis=Object.assign(vis,JSON.parse(store.get('vis')||'{}'))}catch(e){}
 
@@ -169,8 +169,14 @@ function calc(b,day){
   let tembus='Tidak ada';
   if(sh.length&&c[n]>sh.at(-1)&&c[n-1]<=sh.at(-1))tembus='Breakout naik';
   if(sl.length&&c[n]<sl.at(-1)&&c[n-1]>=sl.at(-1))tembus='Breakdown turun';
+  // Fibonacci retracement: swing tertinggi/terendah 60 candle terakhir yang sudah close
+  const fst=Math.max(0,b.length-61),fseg=b.slice(fst,b.length-1);
+  let fHi=-Infinity,fLo=Infinity,iH=0,iL=0;
+  fseg.forEach((x,j)=>{if(x.h>fHi){fHi=x.h;iH=j}if(x.l<fLo){fLo=x.l;iL=j}});
+  const fUp=iH>iL;
+  const fib={hi:fHi,lo:fLo,up:fUp,levels:[0,0.236,0.382,0.5,0.618,0.786,1].map(r=>({r,v:fUp?fHi-(fHi-fLo)*r:fLo+(fHi-fLo)*r}))};
   const swing=swingTsl(b);
-  return {b,e9,e21,e200,atr,rsi,hist,adx,low,high,signals,lv,st,stUp,res,sup,pola,struktur,tembus,swing,bb:bbma(b)};
+  return {b,e9,e21,e200,atr,rsi,hist,adx,low,high,signals,lv,st,stUp,res,sup,pola,struktur,tembus,swing,fib,bb:bbma(b)};
 }
 
 // ===== BBMA =====
@@ -556,6 +562,11 @@ function draw(){
       g.fillStyle=ok?(q.buy?'#00e676':'#ff1744'):'#78909c';
       g.fillText(q.buy?'RE▲':'RE▼',X(q.i)-10,q.buy?Y(D.b[q.i].l)+42:Y(D.b[q.i].h)-34);
     }
+  }
+  if(vis.fibo&&D.fib){
+    g.setLineDash([2,3]);g.font='10px sans-serif';
+    for(const lv of D.fib.levels){const y=Y(lv.v);line(0,y,W-R,y,'#ffd54f');g.fillStyle='#ffd54f';g.fillText((lv.r*100).toFixed(1)+'% '+fmtPx(D.pair,lv.v),4,y-3)}
+    g.setLineDash([]);g.font='11px sans-serif';
   }
   if(vis.swing&&D.swing){
     g.lineWidth=2.5;
