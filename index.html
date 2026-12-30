@@ -65,7 +65,7 @@ Alat bantu baca chart, bukan saran finansial. Selalu pakai stop loss.</div>
 const $=id=>document.getElementById(id);
 let D=null,count=70,shift=0,busy=false;
 const store={get:k=>{try{return localStorage.getItem(k)||''}catch(e){return''}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
-const LABEL={zone:'Zona swing',lvl:'PDH/PDL/Pivot',ema:'EMA 9/21/200',bbma:'BBMA',st:'Supertrend',swing:'Swing TSL',sr:'S/R',pola:'Pola',sig:'Sinyal EMA',fibo:'Fibo retracement'};
+const LABEL={zone:'Zona swing',lvl:'PDH/PDL/Pivot',ema:'EMA 9/21/200',bbma:'BBMA',st:'Supertrend',swing:'Swing TSL',sr:'S/R',pola:'Pola',sig:'Sinyal EMA',fibo:'Fibo retracement',rej:'Rejection H1→M5'};
 let vis=Object.fromEntries(Object.keys(LABEL).map(k=>[k,true]));
 try{vis=Object.assign(vis,JSON.parse(store.get('vis')||'{}'))}catch(e){}
 
@@ -245,7 +245,7 @@ async function refreshMTF(){
     }
     // pakai candle yang sudah close (candle terakhir masih berjalan)
     const rows=MT.map(m=>{const bars=data[m[0]],B=bbma(bars);return {name:m[1],bias:B.bias[bars.length-2]}});
-    M={pair,at:new Date(),rows};
+    M={pair,at:new Date(),rows,bars:data};
   }catch(e){M={pair,err:e.message,rows:[]}}
   mtfBusy=false;
   if(D&&D.pair==pair)info();
@@ -282,6 +282,57 @@ async function scanSwing(){
 }
 let swingBusy=false;
 setInterval(()=>{if($('src').value=='dv'||new Date().getMinutes()%5==0)scanSwing()},60000);
+// ===== rejection di H1, konfirmasi di M5 =====
+function fiboOf(b){
+  const st=Math.max(0,b.length-61),seg=b.slice(st,b.length-1);
+  let hi=-Infinity,lo=Infinity,iH=0,iL=0;
+  seg.forEach((x,j)=>{if(x.h>hi){hi=x.h;iH=j}if(x.l<lo){lo=x.l;iL=j}});
+  const up=iH>iL;
+  return [0.382,0.5,0.618].map(r=>({nama:'Fibo '+(r*100).toFixed(1)+'%',v:up?hi-(hi-lo)*r:lo+(hi-lo)*r}));
+}
+function histM5(pair){
+  const src=$('src').value;
+  if(src=='td'){const key=store.get('td');if(!key)return Promise.reject(new Error('no key'));return series(pair,'5min',300,key)}
+  return new Promise((ok,no)=>{
+    const symbol=(pair=='BTC/USD'?'cry':'frx')+pair.replace('/',''),
+      w=new WebSocket('wss://api.derivws.com/trading/v1/options/ws/public');
+    const t=setTimeout(()=>{w.close();no(new Error('waktu habis'))},15000);
+    w.onopen=()=>w.send(JSON.stringify({ticks_history:symbol,end:'latest',style:'candles',granularity:300,count:300,req_id:31}));
+    w.onmessage=e=>{
+      const j=JSON.parse(e.data);
+      if(j.error){clearTimeout(t);w.close();no(new Error(j.error.message));return}
+      if(j.candles){clearTimeout(t);w.close();ok(j.candles.map(x=>bar(x,x.epoch)))}
+    };
+    w.onerror=()=>{clearTimeout(t);no(new Error('koneksi gagal'))};
+  });
+}
+let rejBusy=false;
+async function scanRejection(){
+  if(!notifOn||!vis.rej||!D||rejBusy||!M||!M.bars||M.pair!==D.pair||!M.bars['1h'])return;
+  rejBusy=true;
+  const pair=D.pair;
+  try{
+    const h1=M.bars['1h'],n=h1.length-2,hb=h1[n];
+    const m5=await histM5(pair);
+    const tsl=swingTsl(h1).tsl[n];
+    const levels=[{nama:'TSL H1',v:tsl},{nama:'PDH',v:D.lv.PDH},{nama:'PDL',v:D.lv.PDL}].concat(fiboOf(h1));
+    const konf=m5.filter(x=>msOf(x.t)>=msOf(hb.t)+3600e3);
+    for(const lv of levels){
+      if(lv.v==null||hb.l>lv.v||hb.h<lv.v)continue;
+      const arah=hb.c>lv.v?'BUY':hb.c<lv.v?'SELL':null;
+      if(!arah)continue;
+      const x=konf.find(c=>arah=='BUY'?(c.c>lv.v&&c.c>c.o):(c.c<lv.v&&c.c<c.o));
+      if(!x)continue;
+      const k=[pair,'rej',lv.nama,hb.t,arah].join('|');
+      if(seen.has(k))continue;
+      seen.add(k);
+      notifSinyal('Rejection '+pair+' '+lv.nama,arah+' di H1, konfirmasi M5 · '+fmtPx(pair,x.c));
+    }
+    persistSeen();
+  }catch(e){}
+  finally{rejBusy=false}
+}
+setInterval(scanRejection,60000);
 function bbmaState(){
   if(!D||!D.bb)return null;
   const n=D.b.length-2,re=D.bb.re.filter(q=>q.i>=n-4).pop();
