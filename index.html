@@ -326,22 +326,34 @@ async function scanRejection(){
   rejBusy=true;
   const pair=D.pair;
   try{
-    const h1=M.bars['1h'],n=h1.length-2,hb=h1[n];
+    const h1=M.bars['1h'],n=h1.length-2,swH=swingTsl(h1);
     const m5=await histM5(pair);
-    const swH=swingTsl(h1),tsl=swH.tsl[n];
-    const levels=[{nama:'TSL H1',v:tsl},{nama:'PDH',v:D.lv.PDH},{nama:'PDL',v:D.lv.PDL}].concat(fiboOf(h1));
-    for(const lv of levels){
-      if(lv.v==null||hb.l>lv.v||hb.h<lv.v)continue;
-      const arah=hb.c>lv.v?'BUY':hb.c<lv.v?'SELL':null;
-      if(!arah)continue;
+    // candle H1 terakhir yang sudah close, dan candle H1 yang sedang berjalan (peringatan awal)
+    const cands=[{c:h1[n],closed:true},{c:h1[n+1],closed:false}].filter(x=>x.c);
+    for(const {c:hb,closed} of cands){
+      const tsl=swH.tsl[closed?n:n+1];
+      const levels=[{nama:'TSL H1',v:tsl},{nama:'PDH',v:D.lv.PDH},{nama:'PDL',v:D.lv.PDL}].concat(fiboOf(h1));
       const all=m5.filter(c=>msOf(c.t)>=msOf(hb.t));
-      const x=all.find((c,i)=>msOf(c.t)>=msOf(hb.t)+3600e3&&konfirmasiRej(c,all.slice(0,i),lv.v,arah));
-      if(!x)continue;
-      const k=[pair,'rej',lv.nama,hb.t,arah].join('|');
-      if(seen.has(k))continue;
-      seen.add(k);
-      const tslOk=arah=='BUY'?(swH.buy.includes(n)||swH.buy.includes(n-1)):(swH.sell.includes(n)||swH.sell.includes(n-1));
-      notifSinyal('Rejection '+pair+' '+lv.nama,arah+' di H1, konfirmasi M5 · TSL H1 '+(tslOk?'searah':'belum searah')+' · '+fmtPx(pair,x.c));
+      const startMs=msOf(hb.t)+(closed?3600e3:0);
+      for(const lv of levels){
+        if(lv.v==null||hb.l>lv.v||hb.h<lv.v)continue;
+        const arah=hb.c>lv.v?'BUY':hb.c<lv.v?'SELL':null;
+        if(!arah)continue;
+        const tslOk=arah=='BUY'?(swH.buy.includes(n)||swH.buy.includes(n-1)):(swH.sell.includes(n)||swH.sell.includes(n-1));
+        if(!closed){
+          const ke=[pair,'rejE',lv.nama,hb.t,arah].join('|');
+          if(!seen.has(ke)){
+            seen.add(ke);
+            notifSinyal('Peringatan rejection '+pair+' '+lv.nama,arah+' di H1 (candle berjalan, belum close) · '+fmtPx(pair,hb.c));
+          }
+        }
+        const x=all.find((c,i)=>msOf(c.t)>=startMs&&konfirmasiRej(c,all.slice(0,i),lv.v,arah));
+        if(!x)continue;
+        const k=[pair,'rej',lv.nama,hb.t,arah,closed?'c':'f'].join('|');
+        if(seen.has(k))continue;
+        seen.add(k);
+        notifSinyal('Rejection '+pair+' '+lv.nama,arah+' di H1 '+(closed?'(close)':'(berjalan)')+', konfirmasi M5 · TSL H1 '+(tslOk?'searah':'belum searah')+' · '+fmtPx(pair,x.c));
+      }
     }
     persistSeen();
   }catch(e){}
