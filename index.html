@@ -328,7 +328,7 @@ async function scanRejection(){
   try{
     const h1=M.bars['1h'],n=h1.length-2,hb=h1[n];
     const m5=await histM5(pair);
-    const tsl=swingTsl(h1).tsl[n];
+    const swH=swingTsl(h1),tsl=swH.tsl[n];
     const levels=[{nama:'TSL H1',v:tsl},{nama:'PDH',v:D.lv.PDH},{nama:'PDL',v:D.lv.PDL}].concat(fiboOf(h1));
     for(const lv of levels){
       if(lv.v==null||hb.l>lv.v||hb.h<lv.v)continue;
@@ -340,7 +340,8 @@ async function scanRejection(){
       const k=[pair,'rej',lv.nama,hb.t,arah].join('|');
       if(seen.has(k))continue;
       seen.add(k);
-      notifSinyal('Rejection '+pair+' '+lv.nama,arah+' di H1, konfirmasi M5 · '+fmtPx(pair,x.c));
+      const tslOk=arah=='BUY'?(swH.buy.includes(n)||swH.buy.includes(n-1)):(swH.sell.includes(n)||swH.sell.includes(n-1));
+      notifSinyal('Rejection '+pair+' '+lv.nama,arah+' di H1, konfirmasi M5 · TSL H1 '+(tslOk?'searah':'belum searah')+' · '+fmtPx(pair,x.c));
     }
     persistSeen();
   }catch(e){}
