@@ -307,6 +307,20 @@ function histM5(pair){
   });
 }
 let rejBusy=false;
+// konfirmasi M5: 'ketat' = close menembus high/low candle yang menyentuh level; 'longgar' = close kembali di sisi level
+function konfirmasiRej(c,before,v,arah){
+  const longgar=store.get('rejmode')==='longgar';
+  if(arah=='BUY'){
+    if(!(c.c>v&&c.c>c.o))return false;
+    if(longgar)return true;
+    const touch=before.filter(b=>b.l<=v);
+    return touch.length>0&&c.c>Math.max(...touch.map(b=>b.h));
+  }
+  if(!(c.c<v&&c.c<c.o))return false;
+  if(longgar)return true;
+  const touch=before.filter(b=>b.h>=v);
+  return touch.length>0&&c.c<Math.min(...touch.map(b=>b.l));
+}
 async function scanRejection(){
   if(!notifOn||!vis.rej||!D||rejBusy||!M||!M.bars||M.pair!==D.pair||!M.bars['1h'])return;
   rejBusy=true;
@@ -316,12 +330,12 @@ async function scanRejection(){
     const m5=await histM5(pair);
     const tsl=swingTsl(h1).tsl[n];
     const levels=[{nama:'TSL H1',v:tsl},{nama:'PDH',v:D.lv.PDH},{nama:'PDL',v:D.lv.PDL}].concat(fiboOf(h1));
-    const konf=m5.filter(x=>msOf(x.t)>=msOf(hb.t)+3600e3);
     for(const lv of levels){
       if(lv.v==null||hb.l>lv.v||hb.h<lv.v)continue;
       const arah=hb.c>lv.v?'BUY':hb.c<lv.v?'SELL':null;
       if(!arah)continue;
-      const x=konf.find(c=>arah=='BUY'?(c.c>lv.v&&c.c>c.o):(c.c<lv.v&&c.c<c.o));
+      const all=m5.filter(c=>msOf(c.t)>=msOf(hb.t));
+      const x=all.find((c,i)=>msOf(c.t)>=msOf(hb.t)+3600e3&&konfirmasiRej(c,all.slice(0,i),lv.v,arah));
       if(!x)continue;
       const k=[pair,'rej',lv.nama,hb.t,arah].join('|');
       if(seen.has(k))continue;
@@ -852,8 +866,16 @@ $('src').onchange=()=>{store.set('src',$('src').value);D=null;load()};
 $('load').onclick=load;$('pair').onchange=load;$('tf').onchange=load;$('ai').onclick=askAI;
 $('nt').onclick=()=>{notifOn=!notifOn;store.set('notif',notifOn?'1':'0');$('nt').textContent='NOTIF: '+(notifOn?'ON':'OFF');keep();if(notifOn)load()};
 $('tn').onclick=()=>{notify('Tes notifikasi','Kalau ini muncul, notifikasi sinyal aktif.')};
-function paintTg(){$('tg').innerHTML=Object.keys(LABEL).map(k=>`<button class="${vis[k]?'':'off'}" data-k="${k}">${vis[k]?'✓ ':'✕ '}${LABEL[k]}</button>`).join('')}
-$('tg').onclick=e=>{const k=e.target.dataset&&e.target.dataset.k;if(!k)return;vis[k]=!vis[k];store.set('vis',JSON.stringify(vis));paintTg();draw()};
+function paintTg(){
+  const mode=store.get('rejmode')==='longgar'?'longgar':'ketat';
+  $('tg').innerHTML=Object.keys(LABEL).map(k=>`<button class="${vis[k]?'':'off'}" data-k="${k}">${vis[k]?'✓ ':'✕ '}${LABEL[k]}</button>`).join('')
+    +`<button data-k="rejmode">Konfirmasi rejection: ${mode}</button>`;
+}
+$('tg').onclick=e=>{
+  const k=e.target.dataset&&e.target.dataset.k;if(!k)return;
+  if(k==='rejmode'){store.set('rejmode',store.get('rejmode')==='longgar'?'ketat':'longgar');paintTg();return}
+  vis[k]=!vis[k];store.set('vis',JSON.stringify(vis));paintTg();draw()
+};
 paintTg();
 $('in').onclick=()=>{count=Math.max(30,count-20);draw()};
 $('out').onclick=()=>{count=Math.min(200,count+20);draw()};
