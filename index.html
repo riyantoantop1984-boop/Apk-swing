@@ -65,7 +65,7 @@ Alat bantu baca chart, bukan saran finansial. Selalu pakai stop loss.</div>
 const $=id=>document.getElementById(id);
 let D=null,count=70,shift=0,busy=false;
 const store={get:k=>{try{return localStorage.getItem(k)||''}catch(e){return''}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
-const LABEL={zone:'Zona swing',lvl:'PDH/PDL/Pivot',ema:'EMA 9/21/200',bbma:'BBMA',st:'Supertrend',swing:'Swing TSL',sr:'S/R',pola:'Pola',sig:'Sinyal EMA',fibo:'Fibo retracement',rej:'Rejection H1→M5',kons:'Konsolidasi+M1',ai:'Penilaian AI Groq'};
+const LABEL={zone:'Zona swing',lvl:'PDH/PDL/Pivot',ema:'EMA 9/21/200',bbma:'BBMA',st:'Supertrend',swing:'Swing TSL',sr:'S/R',pola:'Pola',sig:'Sinyal EMA',fibo:'Fibo retracement',rej:'Rejection H1→M5',kons:'Konsolidasi+M1',ai:'Penilaian AI Groq',reentry:'Re-entry BBMA'};
 let vis=Object.fromEntries(Object.keys(LABEL).map(k=>[k,true]));
 try{vis=Object.assign(vis,JSON.parse(store.get('vis')||'{}'))}catch(e){}
 
@@ -579,7 +579,7 @@ async function scanPair(pair){
       if(!rec)continue;
       if(!fresh(iv,bars[re.i].t))continue;
       if(rec.skor!=null&&rec.skor<minSkor())continue;
-      if(vis.bbma)notifSinyal('Re-entry BBMA '+name+' '+pair,(re.buy?'BUY':'SELL')+' · '+wib(bars[re.i].t)+' · '+(lolos?'LOLOS validasi 3 TF':'belum lolos 3 TF ('+searah+'/3 searah)')+(extB=='-'?'':' · extreme '+TF_BAWAH[iv]+': '+extB)+' · '+(rec.skor!=null?'skor historis '+rec.skor+'%':'skor: data belum cukup'));
+      if(vis.reentry)notifSinyal('Re-entry BBMA '+name+' '+pair,(re.buy?'BUY':'SELL')+' · '+wib(bars[re.i].t)+' · '+(lolos?'LOLOS validasi 3 TF':'belum lolos 3 TF ('+searah+'/3 searah)')+(extB=='-'?'':' · extreme '+TF_BAWAH[iv]+': '+extB)+' · '+(rec.skor!=null?'skor historis '+rec.skor+'%':'skor: data belum cukup'));
     }
     evalSetups(pair,data);
     scanVarian(pair,data);
@@ -706,7 +706,7 @@ function draw(){
     path(D.bb.up,'#b0bec5',1.2);path(D.bb.lo,'#b0bec5',1.2);path(D.bb.mid,'#b0bec5',1,[4,4]);
     path(D.bb.m5h,'#4dd0e1',1);path(D.bb.m5l,'#4dd0e1',1);path(D.bb.m10h,'#ffb74d',1);path(D.bb.m10l,'#ffb74d',1);
     g.font='bold 11px sans-serif';
-    for(const q of D.bb.re){
+    for(const q of (vis.reentry?D.bb.re:[])){
       if(q.i<start||q.i>=end)continue;
       const ok=D.reValid===q.i;
       g.fillStyle=ok?(q.buy?'#00e676':'#ff1744'):'#78909c';
