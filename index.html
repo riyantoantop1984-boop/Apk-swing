@@ -258,6 +258,7 @@ function ctxBars(b){return b.slice(-10).map(x=>[x.t.slice(11,16),x.o,x.h,x.l,x.c
 async function nilaiAI(judul,isi,b){
   const key=store.get('gq');
   if(!key||!vis.ai||!b)return;
+  if(!judul.includes($('pair').value))return; // hanya pair yang sedang dipilih
   const prompt='Kamu menilai satu sinyal trading secara singkat dalam bahasa Indonesia, maksimal 3 baris, tanpa pembuka. Sinyal: '+judul+' - '+isi+'\nSepuluh candle terakhir (jam O H L C):\n'+ctxBars(b)+'\nJelaskan apakah sinyal searah dengan struktur candle, satu level terdekat yang perlu diwaspadai, dan satu risiko utama. Jangan memberi kepastian harga.';
   try{const t=await groq(prompt,key);notifSinyal('Penilaian AI: '+judul,bersih(t))}catch(e){}
 }
