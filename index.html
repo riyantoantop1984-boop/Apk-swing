@@ -256,15 +256,13 @@ const PAIRS=['XAU/USD','EUR/USD','GBP/USD','USD/JPY','AUD/USD','BTC/USD'];
 // ===== penilaian AI (Groq) otomatis untuk setiap sinyal =====
 function ctxBars(b){return b.slice(-10).map(x=>[x.t.slice(11,16),x.o,x.h,x.l,x.c].map(v=>typeof v=='number'?v:v).join(' ')).join('\n')}
 async function nilaiAI(judul,isi,b){
-  const key=store.get('gq');
+  const prov=store.get('aiprov')==='gemini'?'gemini':'groq';
+  const key=prov=='gemini'?store.get('gm'):store.get('gq');
   if(!key||!vis.ai||!b)return;
   if(!judul.includes($('pair').value))return; // hanya pair yang sedang dipilih
   const prompt='Kamu menilai satu sinyal trading secara singkat dalam bahasa Indonesia, maksimal 3 baris, tanpa pembuka. Sinyal: '+judul+' - '+isi+'\nSepuluh candle terakhir (jam O H L C):\n'+ctxBars(b)+(M&&M.bars&&M.pair==$('pair').value?'\nKonteks TF lain (5 candle terakhir):\n'+['15min','1h','4h'].map(iv=>{const x=M.bars[iv];return x?iv+':\n'+x.slice(-5).map(c=>[c.t.slice(11,16),c.o,c.h,c.l,c.c].join(' ')).join('\n'):''}).join('\n'):'')+'\nJelaskan apakah sinyal searah dengan struktur candle, satu level terdekat yang perlu diwaspadai, dan satu risiko utama. Jangan memberi kepastian harga.';
   let t=null;
-  try{t=await groq(prompt,key)}catch(e){
-    const gk=store.get('gm');
-    if(gk){try{t=await gemini(prompt,gk)}catch(e2){}}
-  }
+  try{t=prov=='gemini'?await gemini(prompt,key):await groq(prompt,key)}catch(e){}
   if(t)notifSinyal('Penilaian AI: '+judul,bersih(t));
 }
 function kirimSinyal(judul,isi,b){notifSinyal(judul,isi);if(b)nilaiAI(judul,isi,b)}
@@ -950,12 +948,15 @@ $('nt').onclick=()=>{notifOn=!notifOn;store.set('notif',notifOn?'1':'0');$('nt')
 $('tn').onclick=()=>{notify('Tes notifikasi','Kalau ini muncul, notifikasi sinyal aktif.')};
 function paintTg(){
   const mode=store.get('rejmode')==='longgar'?'longgar':'ketat';
+  const aip=store.get('aiprov')==='gemini'?'Gemini':'Groq';
   $('tg').innerHTML=Object.keys(LABEL).map(k=>`<button class="${vis[k]?'':'off'}" data-k="${k}">${vis[k]?'✓ ':'✕ '}${LABEL[k]}</button>`).join('')
-    +`<button data-k="rejmode">Konfirmasi rejection: ${mode}</button>`;
+    +`<button data-k="rejmode">Konfirmasi rejection: ${mode}</button>`
+    +`<button data-k="aiprov">Penilaian AI: ${aip}</button>`;
 }
 $('tg').onclick=e=>{
   const k=e.target.dataset&&e.target.dataset.k;if(!k)return;
   if(k==='rejmode'){store.set('rejmode',store.get('rejmode')==='longgar'?'ketat':'longgar');paintTg();return}
+  if(k==='aiprov'){store.set('aiprov',store.get('aiprov')==='gemini'?'groq':'gemini');paintTg();return}
   vis[k]=!vis[k];store.set('vis',JSON.stringify(vis));paintTg();draw()
 };
 paintTg();
