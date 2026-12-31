@@ -65,7 +65,7 @@ Alat bantu baca chart, bukan saran finansial. Selalu pakai stop loss.</div>
 const $=id=>document.getElementById(id);
 let D=null,count=70,shift=0,busy=false;
 const store={get:k=>{try{return localStorage.getItem(k)||''}catch(e){return''}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
-const LABEL={zone:'Zona swing',lvl:'PDH/PDL/Pivot',ema:'EMA 9/21/200',bbma:'BBMA',st:'Supertrend',swing:'Swing TSL',sr:'S/R',pola:'Pola',sig:'Sinyal EMA',fibo:'Fibo retracement',rej:'Rejection H1→M5'};
+const LABEL={zone:'Zona swing',lvl:'PDH/PDL/Pivot',ema:'EMA 9/21/200',bbma:'BBMA',st:'Supertrend',swing:'Swing TSL',sr:'S/R',pola:'Pola',sig:'Sinyal EMA',fibo:'Fibo retracement',rej:'Rejection H1→M5',kons:'Konsolidasi+M1'};
 let vis=Object.fromEntries(Object.keys(LABEL).map(k=>[k,true]));
 try{vis=Object.assign(vis,JSON.parse(store.get('vis')||'{}'))}catch(e){}
 
@@ -290,14 +290,14 @@ function fiboOf(b){
   const up=iH>iL;
   return [0.382,0.5,0.618].map(r=>({nama:'Fibo '+(r*100).toFixed(1)+'%',v:up?hi-(hi-lo)*r:lo+(hi-lo)*r}));
 }
-function histM5(pair){
+function histM5(pair,gran=300){
   const src=$('src').value;
-  if(src=='td'){const key=store.get('td');if(!key)return Promise.reject(new Error('no key'));return series(pair,'5min',300,key)}
+  if(src=='td'){const key=store.get('td');if(!key)return Promise.reject(new Error('no key'));return series(pair,gran==60?'1min':'5min',300,key)}
   return new Promise((ok,no)=>{
     const symbol=(pair=='BTC/USD'?'cry':'frx')+pair.replace('/',''),
       w=new WebSocket('wss://api.derivws.com/trading/v1/options/ws/public');
     const t=setTimeout(()=>{w.close();no(new Error('waktu habis'))},15000);
-    w.onopen=()=>w.send(JSON.stringify({ticks_history:symbol,end:'latest',style:'candles',granularity:300,count:300,req_id:31}));
+    w.onopen=()=>w.send(JSON.stringify({ticks_history:symbol,end:'latest',style:'candles',granularity:gran,count:300,req_id:31}));
     w.onmessage=e=>{
       const j=JSON.parse(e.data);
       if(j.error){clearTimeout(t);w.close();no(new Error(j.error.message));return}
@@ -360,6 +360,60 @@ async function scanRejection(){
   finally{rejBusy=false}
 }
 setInterval(scanRejection,60000);
+// ===== konsolidasi di M15/H1 lalu breakout; konfirmasi engulfing di M1 (Deriv) =====
+let konsPending=null;
+function konsScan(){
+  if(!notifOn||!vis.kons||!M||!M.bars||!D||M.pair!==D.pair)return;
+  const pair=M.pair,W=8;
+  for(const iv of ['15min','1h']){
+    const b=M.bars[iv];
+    if(!b||b.length<40)continue;
+    const n=b.length-2;                         // candle terakhir yang sudah close
+    const box=b.slice(n-W,n);                   // W candle sebelum breakout
+    const hi=Math.max(...box.map(x=>x.h)),lo=Math.min(...box.map(x=>x.l));
+    const base=b.slice(n-W-14,n-W).map(x=>x.h-x.l);
+    const avg=base.reduce((a,x)=>a+x,0)/base.length;
+    if(!(hi-lo<=2.5*avg))continue;              // hanya kalau rentangnya sempit
+    const dir=b[n].c>hi&&b[n-1].c<=hi?'BUY':b[n].c<lo&&b[n-1].c>=lo?'SELL':null;
+    if(!dir)continue;
+    const k=[pair,iv,'kons',b[n].t].join('|');
+    if(seen.has(k))continue;
+    seen.add(k);
+    konsPending={pair,iv,dir,hi,lo,t:b[n].t,at:Date.now()};
+    notifSinyal('Breakout konsolidasi '+pair+' '+iv,dir+' setelah rentang '+fmtPx(pair,lo)+'–'+fmtPx(pair,hi)+' · tunggu engulfing M1');
+  }
+  persistSeen();
+}
+let m1Busy=false;
+async function m1Scan(){
+  if(!konsPending||!notifOn||!vis.kons||m1Busy)return;
+  if($('src').value!='dv'){return}
+  if(Date.now()-konsPending.at>3600e3){konsPending=null;return}
+  m1Busy=true;
+  const P=konsPending;
+  try{
+    const m1=await histM5(P.pair,60);
+    const from=msOf(P.t);
+    for(let i=1;i<m1.length-1;i++){
+      const prev=m1[i-1],x=m1[i];
+      if(msOf(x.t)<from)continue;
+      const bull=P.dir=='BUY'&&prev.c<prev.o&&x.c>x.o&&x.o<=prev.c&&x.c>=prev.o&&x.c>P.hi;
+      const bear=P.dir=='SELL'&&prev.c>prev.o&&x.c<x.o&&x.o>=prev.c&&x.c<=prev.o&&x.c<P.lo;
+      if(!bull&&!bear)continue;
+      const k=[P.pair,'m1eng',P.t,P.dir].join('|');
+      if(!seen.has(k)){
+        seen.add(k);
+        notifSinyal('Engulfing M1 '+P.pair,P.dir+' setelah breakout '+P.iv+' · '+fmtPx(P.pair,x.c));
+      }
+      konsPending=null;
+      break;
+    }
+    persistSeen();
+  }catch(e){}
+  finally{m1Busy=false}
+}
+setInterval(konsScan,60000);
+setInterval(m1Scan,60000);
 function bbmaState(){
   if(!D||!D.bb)return null;
   const n=D.b.length-2,re=D.bb.re.filter(q=>q.i>=n-4).pop();
