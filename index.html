@@ -371,12 +371,84 @@ async function scanRejection(){
         if(seen.has(k))continue;
         seen.add(k);
         kirimSinyal('Rejection '+pair+' '+lv.nama,arah+' di H1 '+(closed?'(close)':'(berjalan)')+', konfirmasi M5 · TSL H1 '+(tslOk?'searah':'belum searah')+' · '+fmtPx(pair,x.c),h1);
+        {const r=rencanaSinyal(arah,x.c,arah=='BUY'?hb.l:hb.h,D.lv);logSinyal({judul:'Rejection '+lv.nama+(closed?'':' (berjalan)'),pair,tf:'1h',arah,entry:x.c,sl:r.sl,tp:r.tp,t:x.t,bars:h1})}
       }
     }
     persistSeen();
   }catch(e){}
   finally{rejBusy=false}
 }
+
+// ===== log sinyal: entry, SL, TP, hasil, dan gambar kecil otomatis =====
+function getLog(){try{return JSON.parse(store.get('siglog')||'[]')}catch(e){return[]}}
+function setLog(a){store.set('siglog',JSON.stringify(a.slice(-150)))}
+function rencanaSinyal(arah,entry,sl0,lvls){
+  const buf=Math.abs(entry-sl0)*0.1+0.1;
+  const sl=arah=='BUY'?sl0-buf:sl0+buf;
+  const kand=Object.values(lvls).filter(v=>v!=null&&(arah=='BUY'?v>entry:v<entry));
+  let tp=kand.length?(arah=='BUY'?Math.min(...kand):Math.max(...kand)):null;
+  if(tp==null)tp=arah=='BUY'?entry+2*(entry-sl):entry-2*(sl-entry);
+  return {sl,tp};
+}
+function miniImg(bars,arah,entry,sl,tp,pair){
+  const N=Math.min(40,bars.length),b=bars.slice(bars.length-N);
+  const cv=document.createElement('canvas');cv.width=320;cv.height=200;
+  const g=cv.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,320,200);
+  const vals=[...b.map(x=>x.h),...b.map(x=>x.l),entry,sl,tp].filter(v=>v!=null);
+  let lo=Math.min(...vals),hi=Math.max(...vals);const pad=(hi-lo)*0.08||1;lo-=pad;hi+=pad;
+  const Y=v=>200-(v-lo)/(hi-lo)*200,step=320/N,X=i=>i*step+step/2;
+  b.forEach((c,i)=>{const col=c.c>=c.o?'#26a69a':'#ef5350';g.strokeStyle=col;g.fillStyle=col;
+    g.beginPath();g.moveTo(X(i),Y(c.h));g.lineTo(X(i),Y(c.l));g.stroke();
+    const y1=Y(Math.max(c.o,c.c)),y2=Y(Math.min(c.o,c.c));g.fillRect(X(i)-step*0.35,y1,step*0.7,Math.max(1,y2-y1))});
+  const hl=(v,col)=>{if(v==null)return;g.setLineDash([4,3]);g.strokeStyle=col;g.beginPath();g.moveTo(0,Y(v));g.lineTo(320,Y(v));g.stroke();g.setLineDash([])};
+  hl(entry,'#42a5f5');hl(sl,'#ef5350');hl(tp,'#26a69a');
+  g.font='11px sans-serif';g.fillStyle='#ddd';
+  g.fillText(arah+' E '+fmtPx(pair,entry)+' SL '+fmtPx(pair,sl)+' TP '+fmtPx(pair,tp),4,12);
+  return cv.toDataURL('image/jpeg',0.6);
+}
+function logSinyal(o){
+  const L=getLog(),id=[o.pair,o.tf,o.arah,o.t,o.judul].join('|');
+  if(L.some(x=>x.id===id))return;
+  const img=miniImg(o.bars,o.arah,o.entry,o.sl,o.tp,o.pair);
+  L.push({id,pair:o.pair,tf:o.tf,arah:o.arah,judul:o.judul,t:o.t,entry:o.entry,sl:o.sl,tp:o.tp,res:null,img});
+  setLog(L);
+}
+function cekLog(){
+  if(!M||!M.bars)return;const L=getLog();let ubah=false;
+  for(const x of L){
+    if(x.res)continue;const b=M.pair===x.pair&&M.bars[x.tf];if(!b)continue;
+    for(const c of b){
+      if(msOf(c.t)<=msOf(x.t))continue;
+      const slHit=x.arah=='BUY'?c.l<=x.sl:c.h>=x.sl;
+      const tpHit=x.arah=='BUY'?c.h>=x.tp:c.l<=x.tp;
+      if(slHit){x.res='SL';ubah=true;break}
+      if(tpHit){x.res='TP';ubah=true;break}
+    }
+  }
+  if(ubah)setLog(L);
+}
+setInterval(cekLog,60000);
+function drawLog(g,X,Y,W,R,view,start){
+  if(!D||!view.length)return;const times=view.map(c=>msOf(c.t));
+  for(const x of getLog()){
+    if(x.pair!==D.pair)continue;
+    const ts=msOf(x.t),idx=times.findIndex(t=>t>=ts);if(idx<0)continue;
+    const x0=X(start+idx);
+    const garis=(v,col,lab)=>{if(v==null)return;const y=Y(v);g.setLineDash([3,3]);g.strokeStyle=col;g.beginPath();g.moveTo(x0,y);g.lineTo(W-R,y);g.stroke();g.setLineDash([]);g.fillStyle=col;g.fillText(lab+' '+fmtPx(x.pair,v),x0+3,y-3)};
+    garis(x.entry,'#42a5f5',x.arah+' E');garis(x.sl,'#ef5350','SL');garis(x.tp,'#26a69a','TP');
+    if(x.res){g.fillStyle=x.res=='TP'?'#26a69a':'#ef5350';g.fillText(x.res,x0+3,Y(x.entry)+12)}
+  }
+}
+function showLog(){
+  let o=$('logbox');
+  if(!o){o=document.createElement('div');o.id='logbox';o.style.cssText='position:fixed;inset:0;background:#000f;overflow:auto;z-index:99;padding:12px;color:#ddd;font:13px sans-serif';document.body.appendChild(o)}
+  const L=getLog().slice().reverse();
+  o.innerHTML='<button id="logtutup" style="padding:8px 12px">Tutup</button> <button id="logbersih" style="padding:8px 12px">Hapus semua</button><h3>Log sinyal ('+L.length+')</h3>'+(L.length?'':'<p>Belum ada sinyal tercatat.</p>')+L.map(x=>'<div style="border:1px solid #333;margin:8px 0;padding:8px"><div>'+x.judul+' · '+x.pair+' '+x.tf+' · '+x.arah+'</div><div>'+x.t+' · entry '+fmtPx(x.pair,x.entry)+' · SL '+fmtPx(x.pair,x.sl)+' · TP '+fmtPx(x.pair,x.tp)+' · <b>'+(x.res||'belum tercapai')+'</b></div><img src="'+x.img+'" style="width:100%;max-width:320px"></div>').join('');
+  o.style.display='block';
+  $('logtutup').onclick=()=>{o.style.display='none'};
+  $('logbersih').onclick=()=>{if(confirm('Hapus semua log sinyal?')){setLog([]);o.style.display='none';paintTg()}};
+}
+
 setInterval(scanRejection,60000);
 // ===== konsolidasi di M15/H1 lalu breakout; konfirmasi engulfing di M1 (Deriv) =====
 let konsPending=null;
@@ -688,6 +760,7 @@ function draw(){
   const col={PDH:'#fff',PDL:'#fff',P:'#ff9800',R1:'#f23645',S1:'#4caf50'};
   g.font='11px sans-serif';g.setLineDash([3,4]);
   if(vis.lvl)for(const k in D.lv){const y=Y(D.lv[k]);line(0,y,W-R,y,col[k]);g.fillStyle=col[k];g.fillText(k+' '+num(D.lv[k]),4,y-3)}
+  drawLog(g,X,Y,W,R,view,start);
   g.setLineDash([]);
   view.forEach((x,j)=>{
     const i=start+j,cl=x.c>=x.o?'#26a69a':'#ef5350';
@@ -956,11 +1029,13 @@ function paintTg(){
   const aiv=store.get('aiprov'),aip=aiv==='gemini'?'Gemini':aiv==='both'?'Keduanya':'Groq';
   $('tg').innerHTML=Object.keys(LABEL).map(k=>`<button class="${vis[k]?'':'off'}" data-k="${k}">${vis[k]?'✓ ':'✕ '}${LABEL[k]}</button>`).join('')
     +`<button data-k="rejmode">Konfirmasi rejection: ${mode}</button>`
-    +`<button data-k="aiprov">Penilaian AI: ${aip}</button>`;
+    +`<button data-k="aiprov">Penilaian AI: ${aip}</button>`
+    +`<button data-k="log">Log sinyal (${getLog().length})</button>`;
 }
 $('tg').onclick=e=>{
   const k=e.target.dataset&&e.target.dataset.k;if(!k)return;
   if(k==='rejmode'){store.set('rejmode',store.get('rejmode')==='longgar'?'ketat':'longgar');paintTg();return}
+  if(k==='log'){showLog();return}
   if(k==='aiprov'){const u={groq:'gemini',gemini:'both',both:'groq'};store.set('aiprov',u[store.get('aiprov')]||'gemini');paintTg();return}
   vis[k]=!vis[k];store.set('vis',JSON.stringify(vis));paintTg();draw()
 };
